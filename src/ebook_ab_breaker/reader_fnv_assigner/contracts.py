@@ -12,6 +12,15 @@ REASON_MUTEX_SLOT_MATCH = "MUTEX_SLOT_MATCH"
 REASON_RULE_OVERRIDE = "RULE_OVERRIDE"
 REASON_BREAKER_TRIPPED_TO_CONTROL = "BREAKER_TRIPPED_TO_CONTROL"
 REASON_UNALLOCATED_SLOT = "UNALLOCATED_SLOT"
+REASON_WHITELIST_DIRECT_TARGET = "WHITELIST_DIRECT_TARGET"
+REASON_CROSS_SLOT_WHITELIST_REDIRECT = "CROSS_SLOT_WHITELIST_REDIRECT"
+
+# Traffic-source adjudication labels for cross-slot whitelist routing.
+TRAFFIC_SOURCE_SELF_SLOT = "SELF_SLOT"
+TRAFFIC_SOURCE_COMMITTED_SEGMENT = "COMMITTED_FIXED_SEGMENT"
+TRAFFIC_SOURCE_UNALLOCATED_POOL = "UNALLOCATED_SLOT_POOL"
+TRAFFIC_SOURCE_POLICY_NATURAL_OWNER = "natural_owner"
+TRAFFIC_SOURCE_POLICY_CROSS_SLOT_POOL = "cross_slot_pool"
 
 
 class ReaderAssignerError(ValueError):
@@ -49,6 +58,14 @@ class ReaderAssignmentDecision:
     catalog_version: int
     config_hash: str
     cache_hit: bool = False
+    # Cross-slot whitelist attribution: the reader's natural FNV slot owner is the
+    # traffic source; experiment_id/variant_id above remain the ACTUAL exposure.
+    source_experiment_id: str | None = None
+    source_variant_id: str | None = None
+    cross_slot: bool = False
+    directive_id: str | None = None
+    publication_id: str | None = None
+    traffic_source: str | None = None
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,441 @@
+{
+  "publication_id": "pub_cross_slot_booklovers_20261207",
+  "layer_id": "shelf_home_rec_v1",
+  "total_slots": 10000,
+  "hash_salt": "publib_shelf_2026_v1",
+  "description": "书单推荐白名单跨槽定向：策展白名单读者自然落位在 exp_cf_rerank 固定槽段，跨槽触达 exp_genre_diversity 的 mmr_diverse_top10 推荐组；槽位承诺不变，弃读监测按实际曝光归属。",
+  "experiments": [
+    {
+      "experiment_id": "exp_cf_rerank",
+      "layer_id": "shelf_home_rec_v1",
+      "traffic_ratio": 0.3333,
+      "pinned_range": [
+        0,
+        3333
+      ],
+      "description": "公共图书馆首页协同过滤重排书单（固定承诺槽段）",
+      "variants": [
+        {
+          "variant_id": "control_base",
+          "weight": 0.5,
+          "is_control": true
+        },
+        {
+          "variant_id": "cf_v2_rerank",
+          "weight": 0.5,
+          "is_control": false
+        }
+      ]
+    },
+    {
+      "experiment_id": "exp_genre_diversity",
+      "layer_id": "shelf_home_rec_v1",
+      "traffic_ratio": 0.3333,
+      "pinned_range": [
+        3333,
+        6667
+      ],
+      "description": "文学与社科跨类目书单多样性重排（白名单目标实验）",
+      "variants": [
+        {
+          "variant_id": "control_base",
+          "weight": 0.5,
+          "is_control": true
+        },
+        {
+          "variant_id": "mmr_diverse_top10",
+          "weight": 0.5,
+          "is_control": false
+        }
+      ]
+    },
+    {
+      "experiment_id": "exp_new_author_boost",
+      "layer_id": "shelf_home_rec_v1",
+      "traffic_ratio": 0.3334,
+      "pinned_range": [
+        6667,
+        10000
+      ],
+      "description": "新锐作者馆藏电子书冷启动加权（固定承诺槽段）",
+      "variants": [
+        {
+          "variant_id": "control_base",
+          "weight": 0.5,
+          "is_control": true
+        },
+        {
+          "variant_id": "fresh_author_prior",
+          "weight": 0.5,
+          "is_control": false
+        }
+      ]
+    }
+  ],
+  "targeting_rules": [
+    {
+      "rule_id": "rule_std_young",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "young_reader",
+      "experiment_id": "exp_genre_diversity",
+      "priority_score": 50,
+      "rule_type": "standard_ab",
+      "action": "force_variant",
+      "target_variant_id": "mmr_diverse_top10"
+    }
+  ],
+  "targeting_directives": [
+    {
+      "directive_id": "dir_booklovers_cross_slot",
+      "rule_id": "rule_curation_booklovers",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "experiment_id": "exp_genre_diversity",
+      "target_variant_id": "mmr_diverse_top10",
+      "priority_score": 200,
+      "rule_type": "curation_whitelist",
+      "action": "force_variant",
+      "traffic_source_policy": "natural_owner",
+      "reader_ids": [
+        "wl_booklover_0002",
+        "wl_booklover_0003",
+        "wl_booklover_0006",
+        "wl_booklover_0009",
+        "wl_booklover_0012",
+        "wl_booklover_0004",
+        "wl_booklover_0005",
+        "wl_booklover_0000",
+        "wl_booklover_0001",
+        "wl_booklover_0007"
+      ],
+      "description": "策展白名单：触达自然落在协同过滤/新作者槽段的读者，跨槽进入多样性推荐组"
+    }
+  ],
+  "experiment_registry": [
+    {
+      "experiment_id": "exp_cf_rerank",
+      "status": "active",
+      "recommendation_groups": [
+        "control_base",
+        "cf_v2_rerank"
+      ]
+    },
+    {
+      "experiment_id": "exp_genre_diversity",
+      "status": "active",
+      "recommendation_groups": [
+        "control_base",
+        "mmr_diverse_top10"
+      ]
+    },
+    {
+      "experiment_id": "exp_new_author_boost",
+      "status": "active",
+      "recommendation_groups": [
+        "control_base",
+        "fresh_author_prior"
+      ]
+    },
+    {
+      "experiment_id": "exp_retired_legacy_shelf",
+      "status": "offline",
+      "recommendation_groups": [
+        "legacy_top5"
+      ]
+    }
+  ],
+  "borrow_outcomes": [
+    {
+      "reader_id": "wl_booklover_0002",
+      "experiment_id": "exp_cf_rerank",
+      "variant_id": "cf_v2_rerank",
+      "is_control": false,
+      "exposure_ts": 1733530000,
+      "borrowed": true,
+      "chapter1_dropout": true,
+      "history_events": [
+        {
+          "event_ts": 1733270800,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733357200,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733443600,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0003",
+      "experiment_id": "exp_cf_rerank",
+      "variant_id": "cf_v2_rerank",
+      "is_control": false,
+      "exposure_ts": 1733530600,
+      "borrowed": true,
+      "chapter1_dropout": false,
+      "history_events": [
+        {
+          "event_ts": 1733271400,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733357800,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733444200,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0006",
+      "experiment_id": "exp_cf_rerank",
+      "variant_id": "cf_v2_rerank",
+      "is_control": false,
+      "exposure_ts": 1733531200,
+      "borrowed": true,
+      "chapter1_dropout": false,
+      "history_events": [
+        {
+          "event_ts": 1733272000,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733358400,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733444800,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0009",
+      "experiment_id": "exp_cf_rerank",
+      "variant_id": "cf_v2_rerank",
+      "is_control": false,
+      "exposure_ts": 1733531800,
+      "borrowed": true,
+      "chapter1_dropout": true,
+      "history_events": [
+        {
+          "event_ts": 1733272600,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733359000,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733445400,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0012",
+      "experiment_id": "exp_cf_rerank",
+      "variant_id": "cf_v2_rerank",
+      "is_control": false,
+      "exposure_ts": 1733532400,
+      "borrowed": true,
+      "chapter1_dropout": false,
+      "history_events": [
+        {
+          "event_ts": 1733273200,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733359600,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733446000,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0000",
+      "experiment_id": "exp_new_author_boost",
+      "variant_id": "fresh_author_prior",
+      "is_control": false,
+      "exposure_ts": 1733531000,
+      "borrowed": true,
+      "chapter1_dropout": true,
+      "history_events": [
+        {
+          "event_ts": 1733271800,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733358200,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733444600,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0001",
+      "experiment_id": "exp_new_author_boost",
+      "variant_id": "fresh_author_prior",
+      "is_control": false,
+      "exposure_ts": 1733531600,
+      "borrowed": true,
+      "chapter1_dropout": false,
+      "history_events": [
+        {
+          "event_ts": 1733272400,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733358800,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733445200,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0007",
+      "experiment_id": "exp_new_author_boost",
+      "variant_id": "fresh_author_prior",
+      "is_control": false,
+      "exposure_ts": 1733532200,
+      "borrowed": true,
+      "chapter1_dropout": true,
+      "history_events": [
+        {
+          "event_ts": 1733273000,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733359400,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733445800,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0004",
+      "experiment_id": "exp_genre_diversity",
+      "variant_id": "mmr_diverse_top10",
+      "is_control": false,
+      "exposure_ts": 1733532000,
+      "borrowed": true,
+      "chapter1_dropout": false,
+      "history_events": [
+        {
+          "event_ts": 1733272800,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733359200,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733445600,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    },
+    {
+      "reader_id": "wl_booklover_0005",
+      "experiment_id": "exp_genre_diversity",
+      "variant_id": "mmr_diverse_top10",
+      "is_control": false,
+      "exposure_ts": 1733532600,
+      "borrowed": true,
+      "chapter1_dropout": false,
+      "history_events": [
+        {
+          "event_ts": 1733273400,
+          "chapter_completion_rate": 0.61
+        },
+        {
+          "event_ts": 1733359800,
+          "chapter_completion_rate": 0.68
+        },
+        {
+          "event_ts": 1733446200,
+          "chapter_completion_rate": 0.72
+        }
+      ]
+    }
+  ],
+  "reader_requests": [
+    {
+      "reader_id": "wl_booklover_0002",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733530000
+    },
+    {
+      "reader_id": "wl_booklover_0003",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733530600
+    },
+    {
+      "reader_id": "wl_booklover_0006",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733531200
+    },
+    {
+      "reader_id": "wl_booklover_0009",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733531800
+    },
+    {
+      "reader_id": "wl_booklover_0012",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733532400
+    },
+    {
+      "reader_id": "wl_booklover_0004",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733533000
+    },
+    {
+      "reader_id": "wl_booklover_0005",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733533600
+    },
+    {
+      "reader_id": "wl_booklover_0000",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733534200
+    },
+    {
+      "reader_id": "wl_booklover_0001",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733534800
+    },
+    {
+      "reader_id": "wl_booklover_0007",
+      "layer_id": "shelf_home_rec_v1",
+      "audience_segment": "book_lovers",
+      "request_ts": 1733535400
+    }
+  ]
+}

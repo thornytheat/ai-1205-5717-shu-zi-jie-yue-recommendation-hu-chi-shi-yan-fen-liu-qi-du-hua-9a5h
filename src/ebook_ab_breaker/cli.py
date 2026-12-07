@@ -160,6 +160,87 @@ def _cmd_srm(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_targeting_publish(args: argparse.Namespace) -> int:
+    payload = _load_json_input(args.input)
+    pipeline = EbookAbPipeline(state_dir=args.state_dir, config_path=args.config)
+    try:
+        result = pipeline.targeting_service.publish_targeting(payload)
+        print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    finally:
+        pipeline.close()
+    return 0
+
+
+def _cmd_targeting_readback(args: argparse.Namespace) -> int:
+    payload = _load_json_input(args.input)
+    pipeline = EbookAbPipeline(state_dir=args.state_dir, config_path=args.config)
+    try:
+        result = pipeline.targeting_service.readback_whitelist(
+            layer_id=str(payload.get("layer_id", "shelf_home_rec_v1")),
+            publication_id=payload.get("publication_id"),
+            reader_ids=[str(r) for r in payload["reader_ids"]] if payload.get("reader_ids") else None,
+        )
+        print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    finally:
+        pipeline.close()
+    return 0
+
+
+def _cmd_targeting_revoke(args: argparse.Namespace) -> int:
+    payload = _load_json_input(args.input)
+    pipeline = EbookAbPipeline(state_dir=args.state_dir, config_path=args.config)
+    try:
+        result = pipeline.targeting_service.revoke_targeting(
+            layer_id=str(payload.get("layer_id", "shelf_home_rec_v1")),
+            directive_id=payload.get("directive_id"),
+            publication_id=payload.get("publication_id"),
+        )
+        print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    finally:
+        pipeline.close()
+    return 0
+
+
+def _cmd_cross_slot_demo(args: argparse.Namespace) -> int:
+    """Run the curated cross-slot whitelist sample: publish, read-back, same-version attribution."""
+    sample_dir = _default_sample_dir()
+    input_path = Path(args.input) if args.input else sample_dir / "ebook_cross_slot_targeting.json"
+    payload = _load_json_input(str(input_path))
+    pipeline = EbookAbPipeline(state_dir=args.state_dir, config_path=args.config)
+    try:
+        published = pipeline.publish_targeting(payload)
+        attribution = pipeline.attribute_targeting_dropout(payload)
+        summary = {
+            "layer_id": published["layer_id"],
+            "publication_id": published["publication_id"],
+            "catalog_version": published["catalog_version"],
+            "config_hash": published["config_hash"],
+            "idempotent_replay": published["idempotent_replay"],
+            "adjudication": published["readback"]["adjudication"],
+            "readback": published["readback"]["readback"],
+            "version_key": attribution["version_key"],
+            "reattributed_reader_ids": attribution["reattributed_reader_ids"],
+            "dropout_reports": {
+                exp: {
+                    "catalog_version": rep["catalog_version"],
+                    "config_hash": rep["config_hash"],
+                    "control_variant_id": rep["control_variant_id"],
+                    "treatment_variant_id": rep["treatment_variant_id"],
+                    "treatment_exposure_count": rep["treatment_metrics"]["exposure_count"],
+                    "treatment_bucket_status": rep["treatment_metrics"]["bucket_status"],
+                    "cuped_lift": rep["cuped_lift"],
+                    "breach_detected": rep["breach_detected"],
+                }
+                for exp, rep in attribution["dropout_reports"].items()
+            },
+            "audit_integrity": asdict(pipeline.audit_service.verify_integrity()),
+        }
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    finally:
+        pipeline.close()
+    return 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from ebook_ab_breaker.server import run_server
 
@@ -200,6 +281,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_srm = subparsers.add_parser("srm", help="Run Sample Ratio Mismatch chi-square check")
     p_srm.add_argument("--input", required=True, help="SRM observations JSON file path")
     p_srm.set_defaults(func=_cmd_srm)
+
+    p_tpub = subparsers.add_parser(
+        "targeting-publish",
+        aliases=["whitelist-publish", "cross-slot-publish"],
+        help="Publish cross-slot whitelist targeting with validation and read-back",
+    )
+    p_tpub.add_argument("--input", required=True, help="Targeting publication JSON file path")
+    p_tpub.set_defaults(func=_cmd_targeting_publish)
+
+    p_trb = subparsers.add_parser(
+        "targeting-readback",
+        aliases=["whitelist-readback", "cross-slot-readback"],
+        help="Read back actual whitelist reader experiment groups",
+    )
+    p_trb.add_argument("--input", required=True, help="Read-back request JSON file path")
+    p_trb.set_defaults(func=_cmd_targeting_readback)
+
+    p_trev = subparsers.add_parser(
+        "targeting-revoke",
+        aliases=["whitelist-revoke", "cross-slot-revoke"],
+        help="Revoke a whitelist directive via a new version",
+    )
+    p_trev.add_argument("--input", required=True, help="Revoke request JSON file path")
+    p_trev.set_defaults(func=_cmd_targeting_revoke)
+
+    p_cross = subparsers.add_parser(
+        "cross-slot",
+        aliases=["whitelist-demo", "targeting-demo"],
+        help="Run the cross-slot whitelist publish/read-back/attribution sample",
+    )
+    p_cross.add_argument("--input", default=None, help="Optional cross-slot scenario JSON path")
+    p_cross.set_defaults(func=_cmd_cross_slot_demo)
 
     p_srv = subparsers.add_parser("serve", help="Start pure-stdlib ThreadingHTTPServer API")
     p_srv.add_argument("--host", default="0.0.0.0")

@@ -25,19 +25,52 @@ from ebook_ab_breaker.pipeline import (
 )
 from ebook_ab_breaker.reader_fnv_assigner import ReaderAssignerError, ReaderAssignmentRequest
 from ebook_ab_breaker.shelf_mutex_slots import SlotAllocationError
+from ebook_ab_breaker.whitelist_targeting import (
+    ERR_PUBLICATION_ID_CONFLICT,
+    ERR_ACTIVE_TARGETING_MISSING,
+    TargetingPublicationError,
+    parse_publish_request,
+)
 
 ROUTES_INDEX: tuple[dict[str, str], ...] = (
     {"method": "GET", "path": "/healthz", "summary": "Service liveness and catalog head version"},
     {"method": "GET", "path": "/routes", "summary": "Structured route index"},
     {"method": "GET", "path": "/api/v1/ebook/catalog", "summary": "Inspect active layer snapshot and version history"},
     {"method": "GET", "path": "/api/v1/ebook/audit/records", "summary": "Query audit snapshots, trip vouchers, and hash chain"},
+    {"method": "GET", "path": "/api/v1/ebook/targeting/publication", "summary": "Fetch an idempotent targeting publication ledger row"},
+    {"method": "GET", "path": "/api/v1/ebook/targeting/registry", "summary": "List experiment online/offline registry and recommendation groups"},
     {"method": "POST", "path": "/api/v1/ebook/slots/allocate", "summary": "Allocate zero-overlap half-open slots and commit snapshot"},
     {"method": "POST", "path": "/api/v1/ebook/assign", "summary": "Assign reader batch via salted 64-bit FNV-1a"},
     {"method": "POST", "path": "/api/v1/ebook/dropout/evaluate", "summary": "Evaluate leakage-free CUPED chapter-1 dropout rate"},
     {"method": "POST", "path": "/api/v1/ebook/srm/check", "summary": "Run LogSumExp-stabilized chi-square SRM check"},
     {"method": "POST", "path": "/api/v1/ebook/breaker/trip", "summary": "Manually trip an experiment to control and propagate cache invalidation"},
     {"method": "POST", "path": "/api/v1/ebook/pipeline/run", "summary": "Execute full end-to-end allocation, assignment, guardrail, and audit pipeline"},
+    {"method": "POST", "path": "/api/v1/ebook/targeting/publish", "summary": "Publish cross-slot whitelist targeting with validation, adjudication, read-back and idempotency"},
+    {"method": "POST", "path": "/api/v1/ebook/targeting/readback", "summary": "Read back the actual experiment/group whitelist readers entered"},
+    {"method": "POST", "path": "/api/v1/ebook/targeting/revoke", "summary": "Revoke a whitelist directive by publishing a new version without it"},
+    {"method": "POST", "path": "/api/v1/ebook/targeting/attribute", "summary": "Re-attribute outcomes to actual cross-slot exposure and evaluate dropout on the same version"},
 )
+
+# Alternative route spellings accepted for the cross-slot whitelist capability.
+POST_PATH_ALIASES: dict[str, str] = {
+    "/api/v1/ebook/whitelist/publish": "/api/v1/ebook/targeting/publish",
+    "/api/v1/ebook/whitelist/readback": "/api/v1/ebook/targeting/readback",
+    "/api/v1/ebook/whitelist/revoke": "/api/v1/ebook/targeting/revoke",
+    "/api/v1/ebook/whitelist/attribute": "/api/v1/ebook/targeting/attribute",
+    "/api/v1/ebook/cross-slot/publish": "/api/v1/ebook/targeting/publish",
+    "/api/v1/ebook/cross-slot/readback": "/api/v1/ebook/targeting/readback",
+    "/api/v1/ebook/cross-slot/revoke": "/api/v1/ebook/targeting/revoke",
+    "/api/v1/ebook/cross-slot/attribute": "/api/v1/ebook/targeting/attribute",
+    "/api/v1/ebook/targeting/publish-targeting": "/api/v1/ebook/targeting/publish",
+    "/api/v1/ebook/targeting/readback-whitelist": "/api/v1/ebook/targeting/readback",
+}
+
+GET_PATH_ALIASES: dict[str, str] = {
+    "/api/v1/ebook/whitelist/publication": "/api/v1/ebook/targeting/publication",
+    "/api/v1/ebook/whitelist/registry": "/api/v1/ebook/targeting/registry",
+    "/api/v1/ebook/cross-slot/publication": "/api/v1/ebook/targeting/publication",
+    "/api/v1/ebook/cross-slot/registry": "/api/v1/ebook/targeting/registry",
+}
 
 
 class EbookApiApplication:
@@ -48,6 +81,7 @@ class EbookApiApplication:
         self._lock = threading.RLock()
 
     def handle_get(self, path: str, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        path = GET_PATH_ALIASES.get(path, path)
         with self._lock:
             default_layer = str(self.pipeline.config["default_layer_id"])
             if path == "/healthz":
@@ -75,13 +109,53 @@ class EbookApiApplication:
                     "vouchers": [asdict(v) for v in self.pipeline.audit_service.list_vouchers()],
                     "integrity": asdict(self.pipeline.audit_service.verify_integrity()),
                 }
+            if path == "/api/v1/ebook/targeting/publication":
+                publication_id = query.get("publication_id", [""])[0]
+                if not publication_id:
+                    return HTTPStatus.BAD_REQUEST, {
+                        "error_code": "ERR_MISSING_FIELD",
+                        "message": "query parameter publication_id is required",
+                    }
+                pub = self.pipeline.targeting_service.get_publication(publication_id)
+                if pub is None:
+                    return HTTPStatus.NOT_FOUND, {
+                        "error_code": "ERR_PUBLICATION_NOT_FOUND",
+                        "message": f"Targeting publication '{publication_id}' not found",
+                    }
+                snapshot = self.pipeline.catalog_service.fetch_snapshot_version(pub.layer_id, pub.catalog_version)
+                return HTTPStatus.OK, {
+                    "publication": asdict(pub),
+                    "snapshot": asdict(snapshot) if snapshot is not None else None,
+                }
+            if path == "/api/v1/ebook/targeting/registry":
+                layer_id = query.get("layer_id", [default_layer])[0]
+                entries = self.pipeline.targeting_service.list_registry(layer_id)
+                return HTTPStatus.OK, {"layer_id": layer_id, "registry": [asdict(e) for e in entries]}
             return HTTPStatus.NOT_FOUND, {"error_code": "ERR_ROUTE_NOT_FOUND", "message": f"Unknown GET route {path}"}
 
     def handle_post(self, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        path = POST_PATH_ALIASES.get(path, path)
         with self._lock:
             default_layer = str(self.pipeline.config["default_layer_id"])
             if path == "/api/v1/ebook/slots/allocate":
                 layer_id = str(body.get("layer_id", default_layer))
+                # Extended targeting-publication payloads (idempotency key, explicit
+                # whitelist directives or registry status) go through the atomic
+                # cross-slot publisher with target validation and retain-old on failure.
+                if (
+                    body.get("publication_id")
+                    or body.get("idempotency_key")
+                    or body.get("publish_id")
+                    or body.get("targeting_directives")
+                    or body.get("whitelist_directives")
+                    or body.get("whitelist")
+                    or body.get("experiment_registry")
+                    or body.get("registry")
+                ):
+                    request = parse_publish_request(body, layer_id)
+                    result = self.pipeline.targeting_service.publish_targeting(request)
+                    return HTTPStatus.OK, result.to_dict()
+
                 total_slots = int(body.get("total_slots", self.pipeline.config["total_slots"]))
                 demands = parse_demands(body.get("experiments", ()), layer_id)
                 rules = parse_rules(body.get("targeting_rules", ()), layer_id)
@@ -193,6 +267,52 @@ class EbookApiApplication:
                 result = self.pipeline.run_scenario(body)
                 return HTTPStatus.OK, result
 
+            if path == "/api/v1/ebook/targeting/publish":
+                request = parse_publish_request(body, default_layer)
+                result = self.pipeline.targeting_service.publish_targeting(request)
+                return HTTPStatus.OK, result.to_dict()
+
+            if path == "/api/v1/ebook/targeting/readback":
+                layer_id = str(body.get("layer_id", default_layer))
+                publication_id = body.get("publication_id")
+                reader_ids = body.get("reader_ids")
+                reader_segments = body.get("reader_segments")
+                result = self.pipeline.targeting_service.readback_whitelist(
+                    layer_id=layer_id,
+                    publication_id=str(publication_id) if publication_id else None,
+                    reader_ids=[str(r) for r in reader_ids] if reader_ids is not None else None,
+                    reader_segments={str(k): str(v) for k, v in reader_segments.items()}
+                    if isinstance(reader_segments, dict)
+                    else None,
+                )
+                return HTTPStatus.OK, result.to_dict()
+
+            if path == "/api/v1/ebook/targeting/revoke":
+                layer_id = str(body.get("layer_id", default_layer))
+                directive_id = body.get("directive_id")
+                publication_id = body.get("publication_id")
+                result = self.pipeline.targeting_service.revoke_targeting(
+                    layer_id,
+                    directive_id=str(directive_id) if directive_id else None,
+                    publication_id=str(publication_id) if publication_id else None,
+                    reason=str(body.get("reason", "api_targeting_revoke")),
+                )
+                return HTTPStatus.OK, result.to_dict()
+
+            if path == "/api/v1/ebook/targeting/attribute":
+                layer_id = str(body.get("layer_id", default_layer))
+                publication_id = body.get("publication_id")
+                reader_ids = body.get("reader_ids")
+                result = self.pipeline.targeting_service.attribute_dropout(
+                    body.get("borrow_outcomes", ()),
+                    layer_id=layer_id,
+                    publication_id=str(publication_id) if publication_id else None,
+                    reader_ids=[str(r) for r in reader_ids] if reader_ids is not None else None,
+                )
+                return HTTPStatus.OK, result
+
+            return HTTPStatus.NOT_FOUND, {"error_code": "ERR_ROUTE_NOT_FOUND", "message": f"Unknown POST route {path}"}
+
             return HTTPStatus.NOT_FOUND, {"error_code": "ERR_ROUTE_NOT_FOUND", "message": f"Unknown POST route {path}"}
 
 
@@ -238,6 +358,14 @@ def make_handler_class(app: EbookApiApplication) -> type[BaseHTTPRequestHandler]
 
             try:
                 status, payload = app.handle_post(parsed.path, body)
+            except TargetingPublicationError as exc:
+                if exc.code == ERR_PUBLICATION_ID_CONFLICT:
+                    status = HTTPStatus.CONFLICT
+                elif exc.code in ("ERR_PUBLICATION_NOT_FOUND", ERR_ACTIVE_TARGETING_MISSING):
+                    status = HTTPStatus.NOT_FOUND
+                else:
+                    status = HTTPStatus.UNPROCESSABLE_ENTITY
+                payload = exc.to_payload()
             except (SlotAllocationError, ReaderAssignerError, DropoutMonitorError, SrmDetectorError) as exc:
                 status, payload = HTTPStatus.UNPROCESSABLE_ENTITY, {"error_code": exc.code, "message": exc.message}
             except CatalogError as exc:

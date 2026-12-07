@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Sequence
 
 from ebook_ab_breaker.core.ebook_wal import CacheInvalidationKey, utc_now_iso
 from ebook_ab_breaker.shelf_mutex_slots.contracts import SlotAllocationSnapshot
@@ -13,6 +14,8 @@ from .contracts import (
     CatalogError,
     CatalogInvalidationEvent,
     CatalogVersionRecord,
+    ExperimentRegistryRecord,
+    TargetingPublicationRecord,
 )
 
 DEFAULT_INVALIDATION_DAG: dict[str, tuple[str, ...]] = {
@@ -90,6 +93,69 @@ class EbookExpCatalogService:
 
     def list_versions(self, layer_id: str) -> tuple[CatalogVersionRecord, ...]:
         return self._store.list_history(layer_id)
+
+    def fetch_snapshot_version(self, layer_id: str, catalog_version: int) -> SlotAllocationSnapshot | None:
+        """Fetch an exact committed snapshot version (idempotent replay support)."""
+        return self._store.fetch_snapshot_version(layer_id, catalog_version)
+
+    def get_targeting_publication(self, publication_id: str) -> TargetingPublicationRecord | None:
+        """Return an idempotent targeting publication ledger row by publication id."""
+        return self._store.get_targeting_publication(publication_id)
+
+    def get_active_targeting_publication(self, layer_id: str) -> TargetingPublicationRecord | None:
+        """Return the publication bound to the layer's current catalog head version."""
+        return self._store.get_active_targeting_publication(layer_id)
+
+    def list_experiment_registry(self, layer_id: str) -> tuple[ExperimentRegistryRecord, ...]:
+        """List persisted experiment online/offline status and recommendation groups."""
+        return self._store.list_experiment_registry(layer_id)
+
+    def upsert_experiment_registry(
+        self,
+        registry_rows: Sequence[tuple[str, str, str, tuple[str, ...] | list[str], str]],
+    ) -> None:
+        """Persist experiment registry status/group upserts atomically."""
+        self._store.upsert_experiment_registry(registry_rows)
+
+    def commit_targeting_publication(
+        self,
+        snapshot: SlotAllocationSnapshot,
+        *,
+        publication_id: str,
+        request_hash: str,
+        request_payload_json: str,
+        directive_ids: tuple[str, ...] | list[str],
+        registry_rows: Sequence[tuple[str, str, str, tuple[str, ...] | list[str], str]],
+        reason: str = "targeting_publication",
+        expected_prior_version: int | None = None,
+    ) -> tuple[CatalogVersionRecord, CatalogInvalidationEvent]:
+        """Atomically commit a targeting publication and build its invalidation event."""
+        prior_snap = self._store.fetch_active_snapshot(snapshot.layer_id)
+        prev_version = prior_snap.catalog_version if prior_snap is not None else 0
+        prev_hash = prior_snap.config_hash if prior_snap is not None else "0" * 64
+
+        record = self._store.commit_targeting_publication(
+            snapshot=snapshot,
+            publication_id=publication_id,
+            request_hash=request_hash,
+            request_payload_json=request_payload_json,
+            directive_ids=directive_ids,
+            registry_rows=registry_rows,
+            reason=reason,
+            expected_prior_version=expected_prior_version,
+        )
+        affected = tuple(m for m in self._topo_order if m != "ebook_exp_catalog")
+        event = CatalogInvalidationEvent(
+            layer_id=snapshot.layer_id,
+            previous_version=prev_version,
+            previous_config_hash=prev_hash,
+            new_version=snapshot.catalog_version,
+            new_config_hash=snapshot.config_hash,
+            affected_modules=affected,
+            reason=reason,
+            emitted_at_utc=utc_now_iso(),
+        )
+        return record, event
 
     def close(self) -> None:
         self._store.close()

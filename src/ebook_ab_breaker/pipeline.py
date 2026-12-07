@@ -43,6 +43,7 @@ from ebook_ab_breaker.shelf_mutex_slots import (
     TargetingRule,
     VariantWeight,
 )
+from ebook_ab_breaker.whitelist_targeting import WhitelistTargetingService
 
 
 def load_runtime_config(config_path: str | Path | None = None) -> dict[str, Any]:
@@ -187,6 +188,37 @@ class EbookAbPipeline:
         )
         self.catalog_service = EbookExpCatalogService(self.state_dir / "ebook_catalog.db")
         self.audit_service = EbookAbAuditService(self.state_dir / "ebook_ab_audit.db")
+        self.targeting_service = WhitelistTargetingService(
+            catalog_service=self.catalog_service,
+            audit_service=self.audit_service,
+            assigner_service=self.assigner_service,
+            monitor_service=self.monitor_service,
+            slots_service=self.slots_service,
+        )
+
+    def publish_targeting(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Parse and publish a cross-slot whitelist targeting request; return JSON-ready dict."""
+        from ebook_ab_breaker.whitelist_targeting import parse_publish_request
+
+        request = parse_publish_request(payload, str(payload.get("layer_id", self.config["default_layer_id"])))
+        return self.targeting_service.publish_targeting(request).to_dict()
+
+    def readback_whitelist(self, layer_id: str | None = None, **kwargs: Any) -> dict[str, Any]:
+        """Read back actual whitelist reader groups from the active targeting version."""
+        return self.targeting_service.readback_whitelist(layer_id=layer_id, **kwargs).to_dict()
+
+    def revoke_targeting(self, layer_id: str, **kwargs: Any) -> dict[str, Any]:
+        """Revoke a whitelist directive by publishing a new catalog version."""
+        return self.targeting_service.revoke_targeting(layer_id, **kwargs).to_dict()
+
+    def attribute_targeting_dropout(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Read back cross-slot attribution and evaluate dropout on the same version."""
+        return self.targeting_service.attribute_dropout(
+            payload.get("borrow_outcomes", ()),
+            layer_id=str(payload.get("layer_id", self.config["default_layer_id"])),
+            publication_id=payload.get("publication_id"),
+            reader_ids=payload.get("reader_ids"),
+        )
 
     def close(self) -> None:
         self.catalog_service.close()

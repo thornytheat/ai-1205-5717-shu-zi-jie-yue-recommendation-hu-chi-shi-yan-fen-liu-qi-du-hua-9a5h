@@ -7,6 +7,7 @@ from dataclasses import dataclass
 ERR_STALE_CATALOG_VERSION = "ERR_STALE_CATALOG_VERSION"
 ERR_CATALOG_LAYER_MISSING = "ERR_CATALOG_LAYER_MISSING"
 ERR_INVALIDATION_DAG_CYCLE = "ERR_INVALIDATION_DAG_CYCLE"
+ERR_PUBLICATION_NOT_FOUND = "ERR_PUBLICATION_NOT_FOUND"
 
 
 class CatalogError(ValueError):
@@ -42,3 +43,34 @@ class CatalogInvalidationEvent:
     affected_modules: tuple[str, ...]
     reason: str
     emitted_at_utc: str
+
+
+@dataclass(frozen=True)
+class ExperimentRegistryRecord:
+    """Platform registration status and valid recommendation groups for one experiment."""
+
+    layer_id: str
+    experiment_id: str
+    status: str
+    recommendation_groups: tuple[str, ...]
+    description: str
+    updated_at_utc: str
+
+
+@dataclass(frozen=True)
+class TargetingPublicationRecord:
+    """Idempotent targeting publication ledger row.
+
+    A retried publication with the same ``publication_id`` and request hash returns
+    this record instead of allocating another catalog version.
+    """
+
+    publication_id: str
+    layer_id: str
+    catalog_version: int
+    config_hash: str
+    request_hash: str
+    request_payload_json: str
+    directive_ids: tuple[str, ...]
+    status: str
+    created_at_utc: str

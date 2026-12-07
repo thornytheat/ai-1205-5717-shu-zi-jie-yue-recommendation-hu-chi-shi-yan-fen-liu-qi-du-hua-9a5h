@@ -21,6 +21,7 @@
 | 弃读滑坡熔断开关 | 根据连续违约、重度恶化、全弃读与 SRM 信号推进熔断状态机并签发止损凭证 | `POST /api/v1/ebook/breaker/trip` | `src/ebook_ab_breaker/dropoff_trip_switch/trip_breaker.py` `src/ebook_ab_breaker/dropoff_trip_switch/contracts.py` `src/ebook_ab_breaker/dropoff_trip_switch/service.py` | `tests/test_dropoff_trip_switch.py` |
 | 实验目录 WAL 版本库 | 以 SQLite WAL + 乐观锁提交版本化快照并校验失效传播 DAG 无环性 | `GET /api/v1/ebook/catalog` | `src/ebook_ab_breaker/ebook_exp_catalog/catalog_wal.py` `src/ebook_ab_breaker/ebook_exp_catalog/contracts.py` `src/ebook_ab_breaker/ebook_exp_catalog/service.py` | `tests/test_ebook_exp_catalog.py` |
 | 实验审计防篡改账本 | 记录零重叠槽位快照与熔断凭证并维护 SHA-256 哈希链及原子 JSON 导出 | `GET /api/v1/ebook/audit/records` | `src/ebook_ab_breaker/ebook_ab_audit/ab_audit_store.py` `src/ebook_ab_breaker/ebook_ab_audit/contracts.py` `src/ebook_ab_breaker/ebook_ab_audit/service.py` | `tests/test_ebook_ab_audit.py` |
+| 跨槽白名单定向发布与回读 | 白名单跨槽流量来源裁决与转移流水、下线实验/无效推荐组校验失败保留原版、`publication_id` 重启幂等重放、撤销并发同版归属、按实际曝光重映射 CUPED 弃读 | `POST /api/v1/ebook/targeting/publish` `/readback` `/revoke` `/attribute` | `src/ebook_ab_breaker/whitelist_targeting/`（兼容包 `src/ebook_ab_breaker/cross_slot_targeting/`） | `tests/test_cross_slot_targeting.py` |
 
 ## 3. 边界条件与可靠性设计
 

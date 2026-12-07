@@ -59,6 +59,10 @@ class ShelfMutexSlotsService:
             config_hash=snapshot.config_hash,
         )
 
+    def register_committed_snapshot(self, snapshot: SlotAllocationSnapshot) -> None:
+        """Register an externally committed (e.g. targeting publisher) snapshot as active."""
+        self._store_snapshot(snapshot)
+
     def get_snapshot(
         self,
         layer_id: str,
